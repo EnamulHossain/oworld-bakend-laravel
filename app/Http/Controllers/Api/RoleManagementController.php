@@ -12,7 +12,7 @@ use Spatie\Permission\Models\{Role, Permission};
 class RoleManagementController extends Controller
 {
     public const BUILTIN = ['user', 'organization', 'admin', 'superAdmin'];
-    public const SECTIONS = ['stats', 'organizations', 'offers', 'events', 'coupons', 'highlights', 'categories', 'facilities', 'areas', 'attributes', 'settings', 'content-blocks', 'analytics', 'store-onboardings'];
+    public const SECTIONS = ['stats', 'organizations', 'offers', 'events', 'coupons', 'highlights', 'categories', 'facilities', 'areas', 'attributes', 'settings', 'content-blocks', 'analytics', 'store-onboardings', 'bulk-upload'];
 
     public static function permissions(): array
     {

@@ -86,6 +86,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnforceStaffPermissions:
 });
 
 Route::middleware(['auth:sanctum', 'role:admin|superAdmin', \App\Http\Middleware\EnforceStaffPermissions::class])->prefix('admin')->group(function () {
+    Route::get('bulk-upload', [\App\Http\Controllers\Api\AdminBulkUploadController::class, 'index']);
+    Route::get('bulk-upload/template', [\App\Http\Controllers\Api\AdminBulkUploadController::class, 'template']);
+    Route::post('bulk-upload', [\App\Http\Controllers\Api\AdminBulkUploadController::class, 'store'])->middleware('throttle:10,1');
     Route::get('store-onboardings', [AdminStoreOnboardingController::class, 'index']);
     Route::get('store-onboardings/{organization}', [AdminStoreOnboardingController::class, 'show']);
     Route::get('store-onboarding-documents/{document}', [AdminStoreOnboardingController::class, 'document']);
