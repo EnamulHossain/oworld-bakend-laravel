@@ -73,12 +73,16 @@ class StoreEventFilterSync
         return $matchesCategory && $matchesSubcategory;
     }
 
-    public function sync(Attribute $attribute, bool $remove = false, ?array $previousValueIds = null): void
+    public function sync(Attribute $attribute, bool $remove = false, ?array $previousValueIds = null, bool $newAttribute = false): void
     {
         $types = $attribute->types ?? [$attribute->type];
         $validValueIds = $remove ? [] : $attribute->values()->orderBy('id')->pluck('id')->all();
-        foreach (['offer' => Offer::class, 'event' => Event::class] as $type => $model) {
-            $this->syncPostSelections($model, $attribute, $validValueIds, $remove || !in_array($type, $types, true));
+        // A newly inserted filter cannot be referenced by existing posts yet.
+        // Avoid scanning and locking every offer and event during each import row.
+        if (!$newAttribute || $remove || $previousValueIds !== null) {
+            foreach (['offer' => Offer::class, 'event' => Event::class] as $type => $model) {
+                $this->syncPostSelections($model, $attribute, $validValueIds, $remove || !in_array($type, $types, true));
+            }
         }
         $addedValueIds = $previousValueIds === null ? [] : array_values(array_diff($validValueIds, $previousValueIds));
         $this->syncStores($attribute, $remove, $addedValueIds);

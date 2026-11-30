@@ -3456,7 +3456,7 @@ class AdminController extends Controller
                 $attribute->values()->createMany($values);
             }
 
-            app(StoreEventFilterSync::class)->sync($attribute);
+            app(StoreEventFilterSync::class)->sync($attribute, newAttribute: true);
 
             $attribute->load([
                 'values' => fn ($q) => $q->orderBy('id'),

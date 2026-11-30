@@ -37,6 +37,9 @@ class AdminBulkUploadController extends Controller
         $rows = $reader->read($request->file('file'), BulkUpload::schemas()[$data['type']]['columns']);
         $results = [];
         foreach ($rows as $row) {
+            // Imports also synchronize filters across existing stores. Give each
+            // row its own bounded budget instead of sharing PHP's 30s default.
+            set_time_limit(300);
             $label = $row['data']['name'] ?? $row['data']['organization_name'] ?? '';
             try {
                 $result = DB::transaction(fn () => $importer->create($data['type'], $row['data'], $request));
