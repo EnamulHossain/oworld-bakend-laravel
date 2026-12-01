@@ -356,6 +356,12 @@ class BulkUpload
         if ($type === 'offer') $this->validateOfferStoreSelections($store, $categories, $subcategories, $filters);
         $data = array_diff_key($row, array_flip(['organization_name', 'categories', 'subcategories', 'filters', 'filter_values', 'area_name']));
         $data['organization_id'] = $store->id;
+        if ($type === 'offer') {
+            foreach (['address', 'facebook_url', 'instagram_url', 'website_url', 'google_map_url'] as $field) {
+                $data[$field] = $store->$field;
+            }
+            $data['phone_number'] = $store->phone;
+        }
         $data['category_ids'] = $categories;
         $data['subcategory_ids'] = $subcategories;
         $data['attributes'] = $filters;

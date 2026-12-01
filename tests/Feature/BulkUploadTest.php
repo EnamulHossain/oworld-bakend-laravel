@@ -225,6 +225,14 @@ class BulkUploadTest extends TestCase
     {
         [$area, $category, $child, $filter, $value] = $this->classification();
         $this->upload('organization', [['organization_name', 'phone', 'area_name', 'categories', 'subcategories', 'filters', 'filter_values'], ['Example Cafe', '01700000000', 'Dhanmondi', 'Food', 'Cafe', 'Cuisine', 'Bangla']])->assertOk()->assertJsonPath('summary.created', 1);
+        $contacts = [
+            'address' => '12 Cafe Road',
+            'facebook_url' => 'https://facebook.com/examplecafe',
+            'instagram_url' => 'https://instagram.com/examplecafe',
+            'website_url' => 'https://example.com',
+            'google_map_url' => 'https://maps.google.com/?q=Example+Cafe',
+        ];
+        User::where('organization_name', 'Example Cafe')->firstOrFail()->update($contacts);
         $start = now()->addDay()->format('Y-m-d');
         $end = now()->addDays(5)->format('Y-m-d');
         foreach (['offer', 'event'] as $type) {
@@ -234,6 +242,10 @@ class BulkUploadTest extends TestCase
             $model = $type === 'offer' ? Offer::class : Event::class;
             $item = $model::firstOrFail();
             $this->assertSame('draft', $item->status);
+            if ($type === 'offer') {
+                foreach ($contacts as $field => $expected) $this->assertSame($expected, $item->$field);
+                $this->assertSame('01700000000', $item->phone_number);
+            }
             $this->assertSame([$category->id], $item->category_ids);
             $this->assertSame([$child->id], $item->subcategory_ids);
             $this->assertEquals($area->id, $item->area_id);
