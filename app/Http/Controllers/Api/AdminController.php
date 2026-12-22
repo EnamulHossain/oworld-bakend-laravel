@@ -398,6 +398,7 @@ class AdminController extends Controller
             'area_id' => $data['area_id'] ?? null,
             'avatar' => $data['avatar'] ?? null,
             'profile_banner' => $data['profile_banner'] ?? null,
+            'interior_media' => $data['interior_media'] ?? [],
             'opening_hours' => $data['opening_hours'] ?? null,
             'business_hours' => $data['business_hours'] ?? [],
             'facebook_url' => $data['facebook_url'] ?? null,

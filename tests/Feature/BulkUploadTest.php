@@ -22,7 +22,7 @@ class BulkUploadTest extends TestCase
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
         DB::connection()->getPdo()->sqliteCreateFunction('timestamp', fn ($date, $time) => "$date $time", 2);
-        foreach ([new Area, new Attribute, new AttributeValue, new Category, new Event, new Offer, new Organization, new OrganizationVerification, new StorePost, new User] as $model) {
+        foreach ([new Area, new Attribute, new AttributeValue, new Category, new Event, new Offer, new Organization, new OrganizationVerification, new StorePost, new User, new \App\Models\StoreLocation] as $model) {
             Schema::create($model->getTable(), function (Blueprint $table) use ($model) {
                 $table->id();
                 foreach (array_unique($model->getFillable()) as $field) $table->text($field)->nullable();
@@ -51,6 +51,65 @@ class BulkUploadTest extends TestCase
     private function upload(string $type, array $rows)
     {
         return $this->post('/api/admin/bulk-upload', ['type' => $type, 'file' => $this->csv($rows)], ['Accept' => 'application/json']);
+    }
+
+    public function test_store_upload_saves_optional_admin_create_fields(): void
+    {
+        $this->classification();
+        $parent = User::create(['role' => 'organization', 'organization_name' => 'Parent Store']);
+        $media = [['url' => 'https://example.com/interior.jpg', 'type' => 'image']];
+        $hours = [['day' => 'Monday', 'open' => '09:00', 'close' => '22:00', 'closed' => false]];
+        $sections = [['title' => 'Drinks', 'type' => 'Menu', 'order_no' => 1]];
+        $items = [['type' => 'Menu', 'section_name' => 'Drinks', 'name' => 'Tea', 'price' => 50, 'order_no' => 1]];
+        $row = [
+            'organization_name' => 'Full Store', 'phone' => '01700000001',
+            'categories' => 'Food', 'subcategories' => 'Cafe', 'filters' => 'Cuisine', 'filter_values' => 'Bangla',
+            'email' => 'full@example.com', 'username' => 'fullstore', 'password' => 'custom-password',
+            'address' => 'Example Road', 'area_name' => 'Dhanmondi', 'is_online' => 'yes',
+            'business_type' => 'Cafe', 'public_subcategory' => 'Coffee shop', 'public_tag' => 'Popular',
+            'parent_organization_name' => $parent->organization_name, 'is_verified' => 'yes',
+            'about' => 'Store description', 'whatsapp' => '01700000002',
+            'website_url' => 'https://example.com', 'facebook_url' => 'https://facebook.com/example',
+            'instagram_url' => 'https://instagram.com/example', 'google_map_url' => 'https://maps.google.com/example',
+            'avatar' => '/storage/logo.jpg', 'profile_banner' => '/storage/banner.jpg',
+            'store_tags' => 'Coffee;Tea', 'payment_methods' => 'Cash;Card', 'facilities' => 'WiFi;Parking', 'highlights' => 'Fresh;Local',
+            'opening_hours' => '9 AM to 10 PM', 'business_hours' => json_encode($hours),
+            'interior_media' => json_encode($media), 'catalog_sections' => json_encode($sections), 'catalog_items' => json_encode($items),
+        ];
+        $response = $this->upload('organization', [array_keys($row), array_values($row)])->assertOk();
+        $this->assertSame(1, $response->json('summary.created'), $response->getContent());
+        $store = User::where('organization_name', 'Full Store')->firstOrFail();
+        foreach (['email', 'username', 'address', 'business_type', 'public_subcategory', 'public_tag', 'about', 'whatsapp', 'website_url', 'facebook_url', 'instagram_url', 'google_map_url', 'avatar', 'profile_banner', 'opening_hours'] as $field) {
+            $this->assertSame($row[$field], $store->$field, $field);
+        }
+        $this->assertTrue(Hash::check($row['password'], $store->password));
+        $this->assertEquals($parent->id, $store->parent_org_id);
+        $this->assertTrue($store->isOnline);
+        foreach (['store_tags' => ['Coffee', 'Tea'], 'payment_methods' => ['Cash', 'Card'], 'facilities' => ['WiFi', 'Parking'], 'highlights' => ['Fresh', 'Local'], 'interior_media' => $media, 'business_hours' => $hours, 'catalog_sections' => $sections, 'catalog_items' => $items] as $field => $expected) {
+            $this->assertSame($expected, $store->$field, $field);
+        }
+    }
+
+    public function test_store_upload_rejects_invalid_optional_fields_without_creating_partial_stores(): void
+    {
+        $this->classification();
+        foreach (['interior_media' => '[bad', 'business_hours' => '{}', 'catalog_sections' => 'null', 'catalog_items' => '1', 'is_verified' => 'maybe', 'parent_organization_name' => 'Missing parent', 'password' => 'short'] as $field => $value) {
+            $this->upload('organization', [
+                ['organization_name', 'phone', 'categories', 'subcategories', 'filters', 'filter_values', $field],
+                ['Invalid '.$field, '01700000001', 'Food', 'Cafe', 'Cuisine', 'Bangla', $value],
+            ])->assertOk()->assertJsonPath('summary.failed', 1);
+            $this->assertDatabaseMissing('users', ['organization_name' => 'Invalid '.$field]);
+        }
+    }
+
+    public function test_store_upload_can_leave_a_store_unverified(): void
+    {
+        $this->classification();
+        $this->upload('organization', [
+            ['organization_name', 'phone', 'categories', 'subcategories', 'filters', 'filter_values', 'is_verified'],
+            ['Pending Store', '01700000001', 'Food', 'Cafe', 'Cuisine', 'Bangla', 'no'],
+        ])->assertOk()->assertJsonPath('summary.created', 1)->assertJsonPath('results.0.message', 'Created and awaiting approval.');
+        $this->assertFalse(User::where('organization_name', 'Pending Store')->firstOrFail()->is_verified);
     }
 
     public function test_category_types_accept_commas_and_reject_other_separators(): void

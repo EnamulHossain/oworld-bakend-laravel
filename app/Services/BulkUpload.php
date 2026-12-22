@@ -65,7 +65,7 @@ class BulkUpload
             ]],
             'organization' => ['label' => 'Organization / Store', 'section' => 'organizations', 'columns' => [
                 $column('organization_name', true, 'Distinct store or branch name, maximum 255 characters.'),
-                $column('phone', true, 'Phone as text, 6 to 30 characters. Used as the initial password.'),
+                $column('phone', true, 'Phone as text, 6 to 30 characters. Used as the initial password unless password is supplied.'),
                 $column('email', false, 'Unique valid email. Blank generates a placeholder email.'),
                 $column('address', false, 'Street address, maximum 255 characters.'),
                 $column('area_name', false, 'Existing area name.'),
@@ -77,6 +77,24 @@ class BulkUpload
                 $column('facebook_url', false, 'Facebook URL, maximum 500 characters.'),
                 $column('instagram_url', false, 'Instagram URL, maximum 500 characters.'),
                 $column('google_map_url', false, 'Google Maps URL, maximum 500 characters.'),
+                $column('username', false, 'Unique username, maximum 50 characters. Blank generates one from the store name.'),
+                $column('password', false, 'Initial password, at least 6 characters. Blank uses the phone number.'),
+                $column('business_type', false, 'Business type, maximum 100 characters.'),
+                $column('public_subcategory', false, 'Public subcategory label, maximum 100 characters.'),
+                $column('public_tag', false, 'Public tag, maximum 50 characters.'),
+                $column('is_verified', false, 'yes/no, true/false, or 1/0. Default yes with automatic approval. No leaves the store awaiting approval.'),
+                $column('parent_organization_name', false, 'Existing parent store name for a branch. Import the parent first. The parent must not itself be a branch.'),
+                $column('store_tags', false, 'Tags separated by semicolons. Maximum 30 tags, each up to 100 characters.'),
+                $column('avatar', false, 'Logo image URL or existing uploaded path, maximum 500 characters.'),
+                $column('profile_banner', false, 'Profile banner URL or existing uploaded path, maximum 500 characters.'),
+                $column('interior_media', false, 'JSON array, for example [{"url":"https://example.com/interior.jpg","type":"image"}]. Maximum 20 items. Type is image or video.'),
+                $column('opening_hours', false, 'Opening hours summary, maximum 120 characters.'),
+                $column('business_hours', false, 'JSON array, for example [{"day":"Monday","open":"09:00","close":"22:00","closed":false,"always_open":false}].'),
+                $column('payment_methods', false, 'Payment methods separated by semicolons, for example Cash;Card;bKash.'),
+                $column('facilities', false, 'Facilities separated by semicolons, for example WiFi;Parking.'),
+                $column('highlights', false, 'Highlights separated by semicolons.'),
+                $column('catalog_sections', false, 'JSON array, for example [{"title":"Drinks","type":"Menu","order_no":1}]. Section type is Menu, Products or Services.'),
+                $column('catalog_items', false, 'JSON array, for example [{"type":"Menu","section_name":"Drinks","name":"Tea","price":50,"order_no":1}]. Use the matching section title in section_name.'),
             ]],
             'offer' => ['label' => 'Offer', 'section' => 'offers', 'columns' => [
                 ...$content,
@@ -314,13 +332,29 @@ class BulkUpload
         // Match the offer/event quick-create modal's automatic event parent categories.
         $eventParents = Category::whereNull('parent_id')->where('status', 'active')->get()
             ->filter(fn ($category) => in_array('event', $this->categoryTypes($category), true))->pluck('id')->all();
-        $data = array_diff_key($row, array_flip(['area_name', 'is_online', 'subcategories', 'filters', 'filter_values']));
+        $data = array_diff_key($row, array_flip(['area_name', 'parent_organization_name', 'is_online', 'subcategories', 'filters', 'filter_values']));
+        foreach (['store_tags', 'payment_methods', 'facilities', 'highlights'] as $field) {
+            if (isset($row[$field])) $data[$field] = $this->names($row[$field]);
+        }
+        foreach (['interior_media', 'business_hours', 'catalog_sections', 'catalog_items'] as $field) {
+            if (!isset($row[$field])) continue;
+            try {
+                $decoded = json_decode($row[$field], false, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                $this->fail($field, 'Enter a valid JSON array in '.$field.'. See the template guide for the format.');
+            }
+            if (!is_array($decoded)) $this->fail($field, 'Enter a JSON array in '.$field.', not an object or scalar.');
+            $data[$field] = json_decode($row[$field], true, 512, JSON_THROW_ON_ERROR);
+        }
+        if (isset($row['parent_organization_name'])) {
+            $data['parent_org_id'] = $this->resolve($stores->whereNull('parent_org_id'), $row['parent_organization_name'], 'parent_organization_name', 'Parent store', 'organization_name')->id;
+        }
         $data['categories'] = array_values(array_unique(array_merge($categories, $eventParents)));
         $data['subcategory_ids'] = $subcategories;
         $data['store_filters'] = $filters;
         $data['isOnline'] = $this->boolean($row['is_online'] ?? 'no', 'is_online');
-        $data['is_verified'] = true;
-        $data['password'] = $row['phone'];
+        $data['is_verified'] = $this->boolean($row['is_verified'] ?? 'yes', 'is_verified');
+        $data['password'] = $row['password'] ?? $row['phone'];
         if (isset($row['area_name'])) $data['area_id'] = $this->resolve(Area::all(), $row['area_name'], 'area_name', 'Area')->id;
         $response = app(AdminController::class)->storeOrganization($this->request($actor, $data));
         $result = $this->saved($response, 'organization');
@@ -329,8 +363,12 @@ class BulkUpload
         // Creation defaults expose every applicable value. Explicit spreadsheet selections take precedence.
         if (isset($row['filters'])) $store->update(['store_filters' => $filters]);
         $organization = app(StoreOnboardingSync::class)->ensure($store);
-        app(AdminStoreOnboardingController::class)->approve($actor, $organization);
-        $result['message'] = 'Created and automatically approved.';
+        if ($data['is_verified']) {
+            app(AdminStoreOnboardingController::class)->approve($actor, $organization);
+            $result['message'] = 'Created and automatically approved.';
+        } else {
+            $result['message'] = 'Created and awaiting approval.';
+        }
         return $result;
     }
 
